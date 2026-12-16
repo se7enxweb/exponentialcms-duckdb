@@ -9,6 +9,7 @@
 #include "exponentialcms_extension.hpp"
 
 #include "duckdb.hpp"
+#include "duckdb/catalog/catalog_transaction.hpp"
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/string_util.hpp"
 #include "duckdb/function/table_function.hpp"
@@ -307,9 +308,16 @@ static ExpResponse ExpHttpGet(ClientContext &context, const string &url, const s
 }
 
 static string ExpLookupToken(ClientContext &context, const string &url) {
-	KeyValueSecretReader reader(context, "exponential", url);
+	// The secret with the longest scope that is a prefix of the URL wins.
+	auto &secret_manager = SecretManager::Get(context);
+	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
+	auto match = secret_manager.LookupSecret(transaction, url, "exponential");
+	if (!match.HasMatch()) {
+		return string();
+	}
+	auto &secret = match.GetSecret().Cast<KeyValueSecret>();
 	Value value;
-	if (reader.TryGetSecretKey("token", value) && !value.IsNull()) {
+	if (secret.TryGetValue("token", value) && !value.IsNull()) {
 		return value.ToString();
 	}
 	return string();
