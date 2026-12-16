@@ -11,7 +11,7 @@ extension:
 
 repo:
   github: se7enxweb/exponentialcms-duckdb
-  ref: REF_OF_V0.0.1
+  ref: 9126416b4066500e256dc5d3243e55d723c4c19f
 
 docs:
   hello_world: |
