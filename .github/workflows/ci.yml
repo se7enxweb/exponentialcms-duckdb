@@ -1,0 +1,134 @@
+# Builds the extension for every platform with the extension-ci-tools of DuckDB, runs the tests against the mock API,
+# runs the example queries against the public demo site, and makes the GitHub release of a tag.
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  duckdb-v2-0-1:
+    name: DuckDB v2.0.1
+    uses: duckdb/extension-ci-tools/.github/workflows/_extension_distribution.yml@v2.0-cyanoptera
+    with:
+      duckdb_version: v2.0.1
+      ci_tools_version: v2.0-cyanoptera
+      extension_name: exponentialcms
+      exclude_archs: 'wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw'
+      opt_in_archs: 'osx_amd64'
+      reduced_ci_mode: disabled
+
+  duckdb-v2-0-0:
+    name: DuckDB v2.0.0
+    uses: duckdb/extension-ci-tools/.github/workflows/_extension_distribution.yml@v2.0-cyanoptera
+    with:
+      duckdb_version: v2.0.0
+      ci_tools_version: v2.0-cyanoptera
+      extension_name: exponentialcms
+      exclude_archs: 'wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw'
+      opt_in_archs: 'osx_amd64'
+      reduced_ci_mode: disabled
+
+  mock-and-demo:
+    name: Tests against the mock API, examples against the demo site
+    runs-on: ubuntu-24.04
+    env:
+      GEN: ninja
+      OVERRIDE_GIT_DESCRIBE: v2.0.1-0-g8d78114e9a
+      ENABLE_EXTENSION_AUTOLOADING: 1
+      ENABLE_EXTENSION_AUTOINSTALL: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - name: Install ninja and ccache
+        run: sudo apt-get update -y -qq && sudo apt-get install -y -qq ninja-build ccache
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: mock-and-demo-v2.0.1
+          save: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Start the mock API
+        run: |
+          python3 test/mock/server.py --port 8765 &
+          for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8765/api/content/v1/version && break; sleep 0.2; done
+          echo
+
+      - name: Build
+        run: make release
+
+      - name: Tests (sqllogictest) against the mock API
+        env:
+          EXP_MOCK_URL: http://127.0.0.1:8765
+        run: make test
+
+      - name: Example queries against demo.exponential.earth
+        run: |
+          {
+            echo 'INSTALL httpfs;'
+            echo 'LOAD httpfs;'
+            cat examples/demo.sql
+          } > demo-run.sql
+          ./build/release/duckdb -bail < demo-run.sql | tee demo-output.md
+          {
+            echo '## Example queries against https://demo.exponential.earth'
+            echo
+            cat demo-output.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-output
+          path: demo-output.md
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [duckdb-v2-0-1, duckdb-v2-0-0, mock-and-demo]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Collect the binaries
+        run: |
+          mkdir -p dist
+          find artifacts -type f | sort
+          for dir in artifacts/exponentialcms-*; do
+            name=$(basename "$dir")
+            for f in $(find "$dir" -type f -name '*.duckdb_extension*'); do
+              gzip -9 -c "$f" > "dist/${name}.duckdb_extension.gz"
+            done
+          done
+          cp artifacts/demo-output/demo-output.md dist/
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -la dist
+
+      - name: Release notes from the changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="## ${version}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          cat notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag

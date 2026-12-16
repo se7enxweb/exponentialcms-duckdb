@@ -1,0 +1,203 @@
+# name: test/sql/mock_api.test
+# description: the functions against the mock API (test/mock/server.py); runs when EXP_MOCK_URL is set
+# group: [exponentialcms]
+
+require exponentialcms
+
+require-env EXP_MOCK_URL
+
+# children, default sort of the mock (priority)
+query IIIT
+SELECT id, location_id, class_identifier, name FROM exp_children('${EXP_MOCK_URL}', 2) ORDER BY location_id;
+----
+10	60	folder	News
+11	61	article	Hello
+12	62	article	Older story
+
+# the location columns
+query IIITIT
+SELECT location_id, parent_location_id, depth, path_string, priority, url_alias FROM exp_children('${EXP_MOCK_URL}', 60);
+----
+63	60	3	/1/2/60/63/	0	news/inside-news
+
+# depth as third argument and as named parameter; count(*) projects no column
+query I
+SELECT count(*) FROM exp_children('${EXP_MOCK_URL}', 2, 2);
+----
+4
+
+query I
+SELECT count(*) FROM exp_children('${EXP_MOCK_URL}', 2, depth := 2);
+----
+4
+
+# paging: one item per request, following nextCursor
+query T
+SELECT string_agg(name, ',' ORDER BY location_id) FROM exp_children('${EXP_MOCK_URL}', 2, page_size := 1);
+----
+News,Hello,Older story
+
+query T
+SELECT name FROM exp_resolve('${EXP_MOCK_URL}', '__last');
+----
+/locations/2/children?limit=1&cursor=ZXhwOjI%3D
+
+# max_rows stops reading
+query I
+SELECT count(*) FROM exp_children('${EXP_MOCK_URL}', 2, page_size := 1, max_rows := 2);
+----
+2
+
+# class as a parameter
+query T
+SELECT name FROM exp_children('${EXP_MOCK_URL}', 2, class := 'folder');
+----
+News
+
+# filter pushdown: class_identifier = ... becomes class=
+query I
+SELECT count(*) FROM exp_children('${EXP_MOCK_URL}', 2, depth := 2) WHERE class_identifier = 'article';
+----
+3
+
+query T
+SELECT name FROM exp_resolve('${EXP_MOCK_URL}', '__last');
+----
+/locations/2/children?limit=50&depth=2&class=article
+
+# filter pushdown: modified >= ... sorts by MODIFIED DESC and stops below the bound
+query T
+SELECT string_agg(name, ',' ORDER BY modified DESC) FROM exp_children('${EXP_MOCK_URL}', 2, depth := 2) WHERE modified >= TIMESTAMPTZ '2026-01-15 00:00:00+00';
+----
+Hello,Inside news
+
+query T
+SELECT name FROM exp_resolve('${EXP_MOCK_URL}', '__last');
+----
+/locations/2/children?limit=50&depth=2&sort=MODIFIED&order=DESC
+
+# sort and order as parameters
+query T
+SELECT string_agg(name, ',') FROM exp_children('${EXP_MOCK_URL}', 2, sort := 'node_id', order := 'desc');
+----
+Older story,Hello,News
+
+# search
+query T
+SELECT string_agg(name, ',' ORDER BY id) FROM exp_search('${EXP_MOCK_URL}', 'story');
+----
+Hello,Older story
+
+# filter pushdown in search: parent_location_id = ... becomes parentLocationId=
+query T
+SELECT name FROM exp_search('${EXP_MOCK_URL}', 'news') WHERE parent_location_id = 60;
+----
+Inside news
+
+query T
+SELECT name FROM exp_resolve('${EXP_MOCK_URL}', '__last');
+----
+/search?q=news&limit=50&parentLocationId=60
+
+query T
+SELECT name FROM exp_search('${EXP_MOCK_URL}', 'story', class := 'article', parent := 2) ORDER BY id;
+----
+Hello
+Older story
+
+# one content, a translation, the timestamps
+query IT
+SELECT id, name FROM exp_content('${EXP_MOCK_URL}', 11, lang := 'ger-DE');
+----
+11	Hallo
+
+query T
+SELECT languages FROM exp_content('${EXP_MOCK_URL}', 11);
+----
+[eng-GB, ger-DE]
+
+query I
+SELECT modified = TIMESTAMPTZ '2026-03-01 19:30:00+00' FROM exp_content('${EXP_MOCK_URL}', 11);
+----
+true
+
+query I
+SELECT fields::VARCHAR LIKE '%The first story.%' FROM exp_content('${EXP_MOCK_URL}', 11);
+----
+true
+
+query I
+SELECT count(*) FROM exp_content('${EXP_MOCK_URL}', 999);
+----
+0
+
+# url alias
+query I
+SELECT location_id FROM exp_resolve('${EXP_MOCK_URL}', '/news/inside-news');
+----
+63
+
+query I
+SELECT count(*) FROM exp_resolve('${EXP_MOCK_URL}', '/no/such/page');
+----
+0
+
+# flatten without a sign-in: the columns come from the first item
+query TT
+SELECT typeof(price), typeof(publish_date) FROM exp_children('${EXP_MOCK_URL}', 2, class := 'article', flatten := true) LIMIT 1;
+----
+DOUBLE	VARCHAR
+
+query TIT
+SELECT title, rating, featured FROM exp_content('${EXP_MOCK_URL}', 11, flatten := true);
+----
+Hello	5	true
+
+# the schema is for signed-in requests only
+statement error
+SELECT * FROM exp_classes('${EXP_MOCK_URL}');
+----
+Forbidden
+
+statement ok
+CREATE SECRET wrong (TYPE exponential, TOKEN 'expk_wrong', SCOPE '${EXP_MOCK_URL}');
+
+statement error
+SELECT * FROM exp_children('${EXP_MOCK_URL}', 2);
+----
+Unauthorized
+
+statement ok
+DROP SECRET wrong;
+
+statement ok
+CREATE SECRET mock (TYPE exponential, TOKEN 'expk_test', SCOPE '${EXP_MOCK_URL}');
+
+query TIT
+SELECT identifier, field_count, fields[1].datatype FROM exp_classes('${EXP_MOCK_URL}') ORDER BY identifier;
+----
+article	6	ezstring
+folder	2	ezstring
+
+# flatten when signed in: the columns come from the class definition
+query TIRT
+SELECT title, rating, price, featured FROM exp_children('${EXP_MOCK_URL}', 2, depth := 2, class := 'article', flatten := true) ORDER BY title;
+----
+Hello	5	9.5	true
+Inside news	NULL	NULL	NULL
+Older story	3	1.25	false
+
+query TT
+SELECT typeof(publish_date), typeof(intro) FROM exp_children('${EXP_MOCK_URL}', 2, class := 'article', flatten := true) LIMIT 1;
+----
+TIMESTAMP WITH TIME ZONE	JSON
+
+query I
+SELECT publish_date = TIMESTAMPTZ '2026-02-28 09:00:00+00' FROM exp_children('${EXP_MOCK_URL}', 2, class := 'article', flatten := true) WHERE title = 'Hello';
+----
+true
+
+statement error
+SELECT * FROM exp_children('${EXP_MOCK_URL}', 2, flatten := true);
+----
+needs exactly one class

@@ -1,0 +1,29 @@
+extension:
+  name: exponentialcms
+  description: Read the content REST API of an Exponential CMS site (content tree, search, content, URL aliases, classes) with SQL
+  version: 0.0.1
+  language: C++
+  build: cmake
+  license: MIT OR LGPL-2.1-or-later OR GPL-2.0-or-later
+  excluded_platforms: "wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw"
+  maintainers:
+    - se7enxweb
+
+repo:
+  github: se7enxweb/exponentialcms-duckdb
+  ref: REF_OF_V0.0.1
+
+docs:
+  hello_world: |
+    -- the pages right below the root of the public demo site
+    SELECT location_id, class_identifier, name, modified
+    FROM exp_children('https://demo.exponential.earth', 2)
+    ORDER BY priority;
+  extended_description: |
+    Table functions over the content REST API (/api/content/v1) of an Exponential CMS site:
+    exp_children(base_url, location_id [, depth]), exp_search(base_url, query), exp_content(base_url, id),
+    exp_resolve(base_url, url_alias) and exp_classes(base_url). Content rows have typed columns and the fields as
+    JSON; flatten := true adds one typed column per field. Filters on class, language, parent location and
+    modified are pushed into the requests, pages are read one at a time by cursor. Signed-in requests use a secret:
+    CREATE SECRET (TYPE exponential, TOKEN 'expk_...', SCOPE 'https://www.example.com').
+    Documentation: https://github.com/se7enxweb/exponentialcms-duckdb

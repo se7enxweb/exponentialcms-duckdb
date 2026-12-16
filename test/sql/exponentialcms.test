@@ -1,0 +1,63 @@
+# name: test/sql/exponentialcms.test
+# description: the functions and the secret type, without a network
+# group: [exponentialcms]
+
+statement error
+SELECT * FROM exp_children('https://www.example.com', 2);
+----
+Catalog Error
+
+require exponentialcms
+
+statement error
+SELECT * FROM exp_children('ftp://www.example.com', 2);
+----
+must start with http:// or https://
+
+statement error
+SELECT * FROM exp_children('', 2);
+----
+base_url must not be empty
+
+statement error
+SELECT * FROM exp_children('https://www.example.com', 2, depth := 11);
+----
+depth must be between 1 and 10
+
+statement error
+SELECT * FROM exp_children('https://www.example.com', 2, order := 'SIDEWAYS');
+----
+order must be ASC or DESC
+
+statement error
+CREATE SECRET broken (TYPE exponential);
+----
+needs TOKEN
+
+statement error
+CREATE SECRET broken (TYPE exponential, TOKEN 'x', COLOR 'red');
+----
+olor
+
+statement ok
+CREATE SECRET site (TYPE exponential, TOKEN 'expk_secret_value', SCOPE 'https://www.example.com');
+
+query TT
+SELECT type, provider FROM duckdb_secrets() WHERE name = 'site';
+----
+exponential	config
+
+query I
+SELECT secret_string LIKE '%expk_secret_value%' FROM duckdb_secrets() WHERE name = 'site';
+----
+false
+
+query T
+SELECT type FROM duckdb_secret_types() WHERE type = 'exponential';
+----
+exponential
+
+query I
+SELECT count(*) FROM duckdb_functions() WHERE function_name IN ('exp_children', 'exp_search', 'exp_content', 'exp_resolve', 'exp_classes');
+----
+6
