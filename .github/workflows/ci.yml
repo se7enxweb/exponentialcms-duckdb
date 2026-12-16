@@ -38,14 +38,12 @@ jobs:
       opt_in_archs: 'osx_amd64'
       reduced_ci_mode: disabled
 
-  mock-and-demo:
-    name: Tests against the mock API, examples against the demo site
+  mock-api:
+    name: Tests against the mock API
     runs-on: ubuntu-24.04
     env:
       GEN: ninja
       OVERRIDE_GIT_DESCRIBE: v2.0.1-0-g8d78114e9a
-      ENABLE_EXTENSION_AUTOLOADING: 1
-      ENABLE_EXTENSION_AUTOINSTALL: 1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,7 +56,7 @@ jobs:
       - name: ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: mock-and-demo-v2.0.1
+          key: mock-api-v2.0.1
           save: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Start the mock API
@@ -75,14 +73,38 @@ jobs:
           EXP_MOCK_URL: http://127.0.0.1:8765
         run: make test
 
-      - name: Example queries against demo.exponential.earth
+
+  demo:
+    name: Examples against demo.exponential.earth (released binary, official DuckDB v2.0.1)
+    needs: [duckdb-v2-0-1]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: exponentialcms-v2.0.1-extension-linux_amd64
+          path: ext
+
+      - name: DuckDB v2.0.1 command line
         run: |
+          curl -fsSL -o duckdb.tar.gz https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz
+          tar xzf duckdb.tar.gz
+          ./duckdb --version
+          find ext -type f
+
+      - name: Example queries
+        run: |
+          set -o pipefail
+          ext=$(find ext -type f -name '*.duckdb_extension*' | head -1)
+          case "$ext" in *.gz) gunzip -c "$ext" > exponentialcms.duckdb_extension ;; *) cp "$ext" exponentialcms.duckdb_extension ;; esac
           {
             echo 'INSTALL httpfs;'
             echo 'LOAD httpfs;'
+            echo "LOAD './exponentialcms.duckdb_extension';"
             cat examples/demo.sql
           } > demo-run.sql
-          ./build/release/duckdb -bail < demo-run.sql | tee demo-output.md
+          ./duckdb -unsigned -bail < demo-run.sql | tee demo-output.md
           {
             echo '## Example queries against https://demo.exponential.earth'
             echo
@@ -93,11 +115,12 @@ jobs:
         with:
           name: demo-output
           path: demo-output.md
+          if-no-files-found: error
 
   release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [duckdb-v2-0-1, duckdb-v2-0-0, mock-and-demo]
+    needs: [duckdb-v2-0-1, duckdb-v2-0-0, mock-api, demo]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -115,7 +138,10 @@ jobs:
           for dir in artifacts/exponentialcms-*; do
             name=$(basename "$dir")
             for f in $(find "$dir" -type f -name '*.duckdb_extension*'); do
-              gzip -9 -c "$f" > "dist/${name}.duckdb_extension.gz"
+              case "$f" in
+                *.gz) cp "$f" "dist/${name}.duckdb_extension.gz" ;;
+                *) gzip -9 -c "$f" > "dist/${name}.duckdb_extension.gz" ;;
+              esac
             done
           done
           cp artifacts/demo-output/demo-output.md dist/
