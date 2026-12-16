@@ -52,7 +52,7 @@ Named parameters:
 | `depth := 2` | `exp_children` | how deep below the location |
 | `class := 'article'` | `exp_children`, `exp_search` | only these classes (comma separated) |
 | `lang := 'ger-DE'` | all but `exp_classes` | the translation to read |
-| `sort := 'MODIFIED'`, `order := 'DESC'` | `exp_children` | `PATH`, `PUBLISHED`, `MODIFIED`, `SECTION`, `DEPTH`, `CLASS_IDENTIFIER`, `CLASS_NAME`, `PRIORITY`, `NAME`, `NODE_ID` |
+| `sort := 'MODIFIED'`, `direction := 'DESC'` | `exp_children` | `PATH`, `PUBLISHED`, `MODIFIED`, `SECTION`, `DEPTH`, `CLASS_IDENTIFIER`, `CLASS_NAME`, `PRIORITY`, `NAME`, `NODE_ID` |
 | `parent := 60` | `exp_search` | only below this location |
 | `image_aliases := 'small,large'` | all but `exp_classes` | the image variations each image field lists |
 | `page_size := 50` | `exp_children`, `exp_search` | items per request (the site caps it at its MaxLimit) |

@@ -25,9 +25,9 @@ SELECT * FROM exp_children('https://www.example.com', 2, depth := 11);
 depth must be between 1 and 10
 
 statement error
-SELECT * FROM exp_children('https://www.example.com', 2, order := 'SIDEWAYS');
+SELECT * FROM exp_children('https://www.example.com', 2, direction := 'SIDEWAYS');
 ----
-order must be ASC or DESC
+direction must be ASC or DESC
 
 statement error
 CREATE SECRET broken (TYPE exponential);

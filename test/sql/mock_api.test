@@ -76,9 +76,9 @@ SELECT name FROM exp_resolve('${EXP_MOCK_URL}', '__last');
 ----
 /locations/2/children?limit=50&depth=2&sort=MODIFIED&order=DESC
 
-# sort and order as parameters
+# sort and direction as parameters
 query T
-SELECT string_agg(name, ',') FROM exp_children('${EXP_MOCK_URL}', 2, sort := 'node_id', order := 'desc');
+SELECT string_agg(name, ',') FROM exp_children('${EXP_MOCK_URL}', 2, sort := 'node_id', direction := 'desc');
 ----
 Older story,Hello,News
 

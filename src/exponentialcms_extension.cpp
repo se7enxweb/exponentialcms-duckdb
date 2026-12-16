@@ -644,7 +644,7 @@ static void ExpReadNamedParameters(ExpBindData &bind, TableFunctionBindInput &in
 			bind.lang = value.ToString();
 		} else if (name == "sort") {
 			bind.sort = StringUtil::Upper(value.ToString());
-		} else if (name == "order") {
+		} else if (name == "direction") {
 			bind.order = StringUtil::Upper(value.ToString());
 		} else if (name == "parent") {
 			bind.parent = value.GetValue<int64_t>();
@@ -665,7 +665,7 @@ static void ExpReadNamedParameters(ExpBindData &bind, TableFunctionBindInput &in
 		throw InvalidInputException("exponentialcms: depth must be between 1 and 10");
 	}
 	if (!bind.order.empty() && bind.order != "ASC" && bind.order != "DESC") {
-		throw InvalidInputException("exponentialcms: order must be ASC or DESC");
+		throw InvalidInputException("exponentialcms: direction must be ASC or DESC");
 	}
 }
 
@@ -1282,19 +1282,24 @@ static unique_ptr<BaseSecret> ExpCreateSecret(ClientContext &context, CreateSecr
 // Registration
 //===--------------------------------------------------------------------===//
 
+//! A keyword-only parameter (name := value), NULL when the call leaves it out.
+static void ExpKeyword(TableFunction &function, const char *name, const LogicalType &type) {
+	function.GetSignature().AddKeywordOnly(Identifier(name), type, Value(type));
+}
+
 static void ExpSetContentNamedParameters(TableFunction &function, bool children) {
-	function.named_parameters["lang"] = LogicalType::VARCHAR;
-	function.named_parameters["image_aliases"] = LogicalType::VARCHAR;
-	function.named_parameters["flatten"] = LogicalType::BOOLEAN;
-	function.named_parameters["class"] = LogicalType::VARCHAR;
-	function.named_parameters["page_size"] = LogicalType::BIGINT;
-	function.named_parameters["max_rows"] = LogicalType::BIGINT;
+	ExpKeyword(function, "lang", LogicalType::VARCHAR);
+	ExpKeyword(function, "image_aliases", LogicalType::VARCHAR);
+	ExpKeyword(function, "flatten", LogicalType::BOOLEAN);
+	ExpKeyword(function, "class", LogicalType::VARCHAR);
+	ExpKeyword(function, "page_size", LogicalType::BIGINT);
+	ExpKeyword(function, "max_rows", LogicalType::BIGINT);
 	if (children) {
-		function.named_parameters["depth"] = LogicalType::BIGINT;
-		function.named_parameters["sort"] = LogicalType::VARCHAR;
-		function.named_parameters["order"] = LogicalType::VARCHAR;
+		ExpKeyword(function, "depth", LogicalType::BIGINT);
+		ExpKeyword(function, "sort", LogicalType::VARCHAR);
+		ExpKeyword(function, "direction", LogicalType::VARCHAR);
 	} else {
-		function.named_parameters["parent"] = LogicalType::BIGINT;
+		ExpKeyword(function, "parent", LogicalType::BIGINT);
 	}
 }
 
@@ -1325,15 +1330,15 @@ static void LoadInternal(ExtensionLoader &loader) {
 	loader.RegisterFunction(search);
 
 	auto content = ExpMakeFunction("exp_content", {LogicalType::VARCHAR, LogicalType::BIGINT}, ExpContentBind);
-	content.named_parameters["lang"] = LogicalType::VARCHAR;
-	content.named_parameters["image_aliases"] = LogicalType::VARCHAR;
-	content.named_parameters["flatten"] = LogicalType::BOOLEAN;
+	ExpKeyword(content, "lang", LogicalType::VARCHAR);
+	ExpKeyword(content, "image_aliases", LogicalType::VARCHAR);
+	ExpKeyword(content, "flatten", LogicalType::BOOLEAN);
 	loader.RegisterFunction(content);
 
 	auto resolve = ExpMakeFunction("exp_resolve", {LogicalType::VARCHAR, LogicalType::VARCHAR}, ExpResolveBind);
-	resolve.named_parameters["lang"] = LogicalType::VARCHAR;
-	resolve.named_parameters["image_aliases"] = LogicalType::VARCHAR;
-	resolve.named_parameters["flatten"] = LogicalType::BOOLEAN;
+	ExpKeyword(resolve, "lang", LogicalType::VARCHAR);
+	ExpKeyword(resolve, "image_aliases", LogicalType::VARCHAR);
+	ExpKeyword(resolve, "flatten", LogicalType::BOOLEAN);
 	loader.RegisterFunction(resolve);
 
 	auto classes = ExpMakeFunction("exp_classes", {LogicalType::VARCHAR}, ExpClassesBind);
